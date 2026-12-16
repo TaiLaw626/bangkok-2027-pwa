@@ -1,0 +1,16 @@
+{
+  "name": "曼谷之旅 2027",
+  "short_name": "曼谷2027",
+  "description": "曼谷之旅 2027 行程、食買玩清單同天氣",
+  "lang": "zh-Hant-HK",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#073b45",
+  "theme_color": "#073b45",
+  "icons": [
+    {"src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+    {"src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable"}
+  ]
+}

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-Hant-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#073b45">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="曼谷2027">
+<link rel="apple-touch-icon" href="icons/icon.svg">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<title>曼谷之旅 2027</title>
+<style>
+  :root{--bg:#f4f6f5;--surface:#fff;--ink:#16302f;--muted:#5d726f;--line:#dbe4e0;
+    --teal:#0b5563;--teal-deep:#073b45;--err:#b3261e;--shadow:0 10px 30px rgba(7,59,69,.12)}
+  @media (prefers-color-scheme:dark){
+    :root{--bg:#0d1a1c;--surface:#15272a;--ink:#e8f1ef;--muted:#9db4b0;--line:#2a4045;
+      --teal:#3fa7b8;--teal-deep:#0a2e35;--err:#f28b82;--shadow:0 10px 30px rgba(0,0,0,.4)}}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100dvh;display:grid;place-items:center;background:var(--bg);color:var(--ink);
+    font-family:"Noto Sans TC","PingFang HK","Microsoft JhengHei",system-ui,sans-serif;padding:20px}
+  .card{width:min(400px,100%);background:var(--surface);border:1px solid var(--line);
+    border-radius:20px;box-shadow:var(--shadow);padding:32px 28px;text-align:center}
+  .lock{width:56px;height:56px;margin:0 auto 14px;border-radius:16px;background:var(--teal-deep);
+    display:grid;place-items:center}
+  .lock svg{width:28px;height:28px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round}
+  h1{font-size:22px;margin:0 0 6px}
+  p.sub{margin:0 0 22px;color:var(--muted);font-size:14px}
+  input[type=password]{width:100%;font-size:20px;letter-spacing:.3em;text-align:center;
+    padding:14px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+  input[type=password]:focus{outline:2px solid var(--teal);border-color:transparent}
+  label.remember{display:flex;align-items:center;justify-content:center;gap:8px;
+    margin:16px 0 4px;font-size:14px;color:var(--muted);cursor:pointer}
+  label.remember input{width:18px;height:18px;accent-color:var(--teal)}
+  button{width:100%;margin-top:16px;padding:14px;border:0;border-radius:12px;cursor:pointer;
+    background:var(--teal);color:#fff;font-size:17px;font-weight:700;font-family:inherit}
+  button:disabled{opacity:.55;cursor:wait}
+  .err{min-height:22px;margin-top:12px;color:var(--err);font-size:14px}
+  .note{margin-top:10px;color:var(--muted);font-size:12px;line-height:1.6}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="lock" aria-hidden="true">
+    <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+  </div>
+  <h1>曼谷之旅 2027</h1>
+  <p class="sub">入密碼先開到</p>
+  <form id="gate">
+    <input id="pw" type="password" inputmode="numeric" autocomplete="current-password"
+           placeholder="密碼" aria-label="密碼" required>
+    <label class="remember">
+      <input id="remember" type="checkbox" checked>
+      記住呢部裝置 30 日
+    </label>
+    <button id="open" type="submit">開啟</button>
+    <div class="err" id="err" role="alert"></div>
+  </form>
+  <p class="note">內容已加密；記住裝置即係喺呢部機儲存解鎖匙，
+     之後唔使再入密碼，直到 30 日後或者撳「鎖定」為止。</p>
+</main>
+<script>
+(function () {
+  'use strict';
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+  var STORE_KEY = 'bkk2027-key-v1';
+  var REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
+  var form = document.getElementById('gate');
+  var pwInput = document.getElementById('pw');
+  var rememberBox = document.getElementById('remember');
+  var openBtn = document.getElementById('open');
+  var errBox = document.getElementById('err');
+  var payloadPromise = null;
+
+  function b64ToBytes(b64) {
+    var bin = atob(b64), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function bytesToB64(bytes) {
+    var bin = '', chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+  function loadPayload() {
+    if (!payloadPromise) {
+      var parts = [];
+      for (var i = 1; i <= 10; i++) parts.push('payload.part' + (i < 10 ? '0' : '') + i + '.enc');
+      payloadPromise = Promise.all(parts.map(function (p) {
+        return fetch(p).then(function (r) {
+          if (!r.ok) throw new Error('payload ' + r.status);
+          return r.text();
+        });
+      })).then(function (chunks) { return JSON.parse(chunks.join('')); });
+    }
+    return payloadPromise;
+  }
+  function deriveBits(password, payload) {
+    return crypto.subtle.importKey('raw', new TextEncoder().encode(password),
+      'PBKDF2', false, ['deriveBits']).then(function (base) {
+      return crypto.subtle.deriveBits({
+        name: 'PBKDF2', hash: 'SHA-256',
+        salt: b64ToBytes(payload.salt), iterations: payload.iterations
+      }, base, 256);
+    });
+  }
+  function decryptWithBits(bits, payload) {
+    return crypto.subtle.importKey('raw', bits, 'AES-GCM', false, ['decrypt'])
+      .then(function (key) {
+        return crypto.subtle.decrypt(
+          { name: 'AES-GCM', iv: b64ToBytes(payload.iv) }, key, b64ToBytes(payload.data));
+      })
+      .then(function (plainBuf) {
+        if (!payload.gz) return new TextDecoder().decode(plainBuf);
+        if (!('DecompressionStream' in window)) throw new Error('no-decompress');
+        var stream = new Blob([plainBuf]).stream()
+          .pipeThrough(new DecompressionStream('gzip'));
+        return new Response(stream).text();
+      });
+  }
+  function show(html) {
+    var lockScript = '<script>(function(){var b=document.createElement("button");' +
+      'b.textContent="鎖定";b.setAttribute("aria-label","鎖定");' +
+      'b.style.cssText="position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:10px;z-index:9999;' +
+      'padding:8px 14px;border:0;border-radius:999px;background:rgba(7,59,69,.85);color:#fff;' +
+      'font-size:13px;font-weight:700;cursor:pointer";' +
+      'b.onclick=function(){try{localStorage.removeItem("' + STORE_KEY + '")}catch(e){}location.reload()};' +
+      'document.body.appendChild(b)})();<\/script>';
+    if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, lockScript + '</body>');
+    else html += lockScript;
+    document.open();
+    document.write(html);
+    document.close();
+  }
+  function fail(msg) {
+    errBox.textContent = msg;
+    openBtn.disabled = false;
+    openBtn.textContent = '開啟';
+    pwInput.select();
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    errBox.textContent = '';
+    openBtn.disabled = true;
+    openBtn.textContent = '解鎖中…';
+    loadPayload().then(function (payload) {
+      return deriveBits(pwInput.value, payload).then(function (bits) {
+        return decryptWithBits(bits, payload).then(function (html) {
+          if (rememberBox.checked) {
+            try {
+              localStorage.setItem(STORE_KEY, JSON.stringify({
+                k: bytesToB64(new Uint8Array(bits)), exp: Date.now() + REMEMBER_MS
+              }));
+            } catch (err) { /* storage unavailable: still open */ }
+          }
+          show(html);
+        });
+      });
+    }).catch(function (err) {
+      if (err && err.message === 'no-decompress') {
+        fail('呢個瀏覽器太舊，開唔到。請更新瀏覽器再試。');
+      } else if (err && /^payload/.test(err.message)) {
+        fail('載入唔到內容，檢查網絡再試。');
+      } else {
+        fail('密碼唔啱，再試。');
+      }
+    });
+  });
+
+  // Remembered device: auto-unlock if the stored key is still valid.
+  try {
+    var saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (saved && saved.k && saved.exp > Date.now()) {
+      openBtn.disabled = true;
+      openBtn.textContent = '解鎖中…';
+      loadPayload().then(function (payload) {
+        return decryptWithBits(b64ToBytes(saved.k).buffer, payload);
+      }).then(show).catch(function () {
+        try { localStorage.removeItem(STORE_KEY); } catch (e) {}
+        openBtn.disabled = false;
+        openBtn.textContent = '開啟';
+        errBox.textContent = '記住嘅解鎖已失效，請入密碼。';
+      });
+    } else if (saved) {
+      localStorage.removeItem(STORE_KEY);
+    }
+  } catch (e) { /* no storage: password every time */ }
+
+  pwInput.focus();
+})();
+</script>
+</body>
+</html>
