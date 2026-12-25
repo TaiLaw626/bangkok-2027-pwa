@@ -1,4 +1,4 @@
-const CACHE='bangkok-2027-v5';
+const CACHE='bangkok-2027-v6';
 const ASSETS=['./','./index.html','./manifest.webmanifest','./icons/icon.svg',
 './payload.part01.enc','./payload.part02.enc','./payload.part03.enc','./payload.part04.enc','./payload.part05.enc',
 './payload.part06.enc','./payload.part07.enc','./payload.part08.enc','./payload.part09.enc','./payload.part10.enc'];
